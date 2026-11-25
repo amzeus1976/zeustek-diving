@@ -58,12 +58,13 @@ import {
   saveProfessionalPathway,
   updateProfessionalEvidenceAttachments,
   type EvaluatedProfessionalRequirement,
+  type ProfessionalEvidenceFieldDefinition,
   type ProfessionalEvidenceRecord,
   type ProfessionalPathwayRecord,
   type ProfessionalReferenceRequirementSetRecord,
   type ProfessionalRequirementDefinition,
 } from '../lib/offline/professional-development';
-import { isWaterSkillsRubric } from '../lib/professional-development/water-skills';
+import { isWaterSkillsRubric, WATER_EXERCISES } from '../lib/professional-development/water-skills';
 import { isSkillCircuitRubric } from '../lib/professional-development/skill-circuit';
 import { SkillCircuitTracker } from './skill-circuit-tracker';
 import styles from './professional-development.module.css';
@@ -266,6 +267,18 @@ export function ProfessionalDevelopment({ go }: Props) {
     await refresh();
   }
 
+  const guide = (
+    <ProfessionalGuide
+      key={pathway?.entityId ?? 'new'}
+      pathwayId={pathway?.entityId ?? ''}
+      requirementSetId={requirementSet?.entityId ?? null}
+      evidenceCount={pathwayEvidence.length}
+      createPathway={() => setEditingPathway(null)}
+      captureRequirements={() => setReferenceEditorOpen(true)}
+      addEvidence={() => setEditingEvidence(null)}
+    />
+  );
+
   return (
     <main className={styles.page}>
       <header className={styles.heading}>
@@ -287,11 +300,11 @@ export function ProfessionalDevelopment({ go }: Props) {
           disabled={!pathway}
         >
           <Plus size={17} />
-          Log experience
+          Log evidence
         </button>
       </header>
 
-      <ProfessionalGuide key={pathway?.entityId??'new'} pathwayId={pathway?.entityId??''} requirementSetId={requirementSet?.entityId??null} evidenceCount={pathwayEvidence.length} createPathway={()=>setEditingPathway(null)} captureRequirements={()=>setReferenceEditorOpen(true)} addEvidence={()=>setEditingEvidence(null)}/>
+      {(!pathway || !requirementSet) && guide}
 
       {!pathways.length ? (
         <section className={`focus-card ${styles.empty}`}>
@@ -423,23 +436,63 @@ export function ProfessionalDevelopment({ go }: Props) {
                 : `${waterProgress.exercises.filter(item => !item.formal).length} exercise(s) still need signed formal evidence. Partial points do not establish completion.`}</p>
               <progress max={25} value={waterProgress.total} aria-label="Recorded water-skills points out of 25" />
               <div className={styles.waterRows}>
-                {waterProgress.exercises.map(row => <details key={row.key}>
-                  <summary><b>{row.label}</b><span>{row.formal ? `${row.formal.score} / 5 formal` : 'No signed formal score'}</span></summary>
-                  <p>Latest: {row.latest?.score ?? 'Incomplete / unassessed'} · Personal best: {row.best?.score ?? '—'}</p>
-                  {row.attempts.map(attempt => <button type="button" className="focus-link" key={attempt.id}
-                    onClick={() => { const item = pathwayEvidence.find(evidence => evidence.entityId === attempt.id); if (item) setDetailEvidence(item); }}>
-                    {new Date(attempt.attempt.occurredAt).toLocaleDateString('en-GB')} · {attempt.attempt.mode} · {attempt.score ?? 'Incomplete'}
-                    {attempt.reasons.length ? ` · ${attempt.reasons.join('; ')}` : ''}
-                    {attempt.warnings.length ? ` · ${attempt.warnings.join('; ')}` : ''}
-                  </button>)}
-                  <button type="button" className="focus-secondary" onClick={() => setEditingEvidence({
+                {waterProgress.exercises.map(row => {
+                  const resultDraft = {
                     ...emptyEvidence(pathway.entityId, 'stamina'), entityId: '',
                     requirementSetId: requirementSet.entityId, requirementKey: waterRequirement.key,
-                    payload: { rubricId: waterRubric.id, exerciseKey: row.key, attemptMode: 'practice',
-                      ...((row.key === 'swim-400' || row.key === 'snorkel-800' || row.key === 'tow-100')
-                        ? { distanceM: row.key === 'swim-400' ? 400 : row.key === 'snorkel-800' ? 800 : 100 } : {}) },
-                  } as Stored<ProfessionalEvidenceRecord>)}>Record {row.label} attempt</button>
-                </details>)}
+                    payload: { rubricId: waterRubric.id, exerciseKey: row.key, recordedResult: true },
+                  } satisfies Stored<ProfessionalEvidenceRecord>;
+                  const earlierTreads = row.key === 'tread-15' ? pathwayEvidence.filter(item =>
+                    item.evidenceType === 'stamina' && !item.payload.rubricId && item.payload.activity === 'tread' &&
+                    (!item.requirementKey || (item.requirementKey === waterRequirement.key &&
+                      item.requirementSetId === requirementSet.entityId))) : [];
+                  return <details key={row.key}>
+                    <summary><b>{row.label}</b><span>{row.formal ? `✓ Completed · ${row.formal.score} / 5` :
+                      row.completed ? '✓ Completed · no assessed mark' : 'Not completed'}</span></summary>
+                    {row.attempts.map(attempt => <button type="button" className="focus-link" key={attempt.id}
+                      onClick={() => { const item = pathwayEvidence.find(evidence => evidence.entityId === attempt.id); if (item) setDetailEvidence(item); }}>
+                      {new Date(attempt.attempt.occurredAt).toLocaleDateString('en-GB')} · {attempt.score != null ?
+                        `${attempt.score} / 5${attempt.formalQualifying ? '' : ' practice'}` :
+                        attempt.attempt.recordedResult && attempt.attempt.completed ? 'Completed · no assessed mark' : 'Incomplete'}
+                      {attempt.reasons.length ? ` · ${attempt.reasons.join('; ')}` : ''}
+                      {attempt.warnings.length ? ` · ${attempt.warnings.join('; ')}` : ''}
+                    </button>)}
+                    {row.attempts.filter(attempt => !attempt.attempt.recordedResult && !attempt.formalQualifying).map(attempt =>
+                      <button type="button" className="focus-link" key={attempt.id} onClick={() => {
+                        const item = pathwayEvidence.find(evidence => evidence.entityId === attempt.id);
+                        if (item) setEditingEvidence({
+                          ...resultDraft,
+                          occurredAt: item.occurredAt,
+                          relatedSiteId: item.relatedSiteId,
+                          evaluatorPersonId: item.evaluatorPersonId,
+                          notes: item.notes,
+                          payload: { ...resultDraft.payload, conditions: item.payload.conditions,
+                            completed: item.payload.completed === true, sourceAttemptId: item.entityId },
+                        });
+                      }}>Record result for {new Date(attempt.attempt.occurredAt).toLocaleDateString('en-GB')}</button>
+                    )}
+                    {earlierTreads.map(item => <button type="button" className="focus-link" key={item.entityId}
+                      onClick={() => setEditingEvidence({
+                        ...item,
+                        requirementSetId: resultDraft.requirementSetId,
+                        requirementKey: resultDraft.requirementKey,
+                        payload: { ...item.payload, ...resultDraft.payload },
+                      })}>
+                      Use tread evidence from {new Date(item.occurredAt).toLocaleDateString('en-GB')}
+                    </button>)}
+                    <button type="button" className="focus-secondary" onClick={() => setEditingEvidence(resultDraft)}>
+                      Record result
+                    </button>
+                    <button type="button" className="focus-link" onClick={() => setEditingEvidence({
+                      ...resultDraft,
+                      payload: {
+                        rubricId: waterRubric.id, exerciseKey: row.key, attemptMode: 'practice',
+                        ...((row.key === 'swim-400' || row.key === 'snorkel-800' || row.key === 'tow-100')
+                          ? { distanceM: row.key === 'swim-400' ? 400 : row.key === 'snorkel-800' ? 800 : 100 } : {}),
+                      },
+                    })}>Log timed or detailed attempt</button>
+                  </details>;
+                })}
               </div>
               <small>Instructor sign-off and current PADI standards are separate from this 15-point progress target. A formal Equipment Exchange assessment may have additional minimum criteria.</small>
             </section>
@@ -510,7 +563,9 @@ export function ProfessionalDevelopment({ go }: Props) {
               )}
             </div>
 
-            <div className={styles.categories}>
+            <details className={`focus-card ${styles.evidenceDisclosure}`}>
+              <summary>Evidence library ({pathwayEvidence.length})</summary>
+              <div className={styles.categories}>
               {PROFESSIONAL_EVIDENCE_CATEGORIES.map((category) => {
                 const items = pathwayEvidence.filter(
                   (item) => item.evidenceType === category.type,
@@ -528,12 +583,8 @@ export function ProfessionalDevelopment({ go }: Props) {
                       </div>
                       <b>{summary[category.type] ?? 0}</b>
                     </div>
-                    <details
-                      className={styles.evidenceDisclosure}
-                      open={items.length <= 3}
-                    >
+                    {items.length > 0 && <details className={styles.evidenceDisclosure}>
                       <summary>Recorded evidence · {items.length}</summary>
-                      {items.length ? (
                         <ul>
                           {items.map((item) => (
                             <li key={item.entityId}>
@@ -560,12 +611,7 @@ export function ProfessionalDevelopment({ go }: Props) {
                             </li>
                           ))}
                         </ul>
-                      ) : (
-                        <p className={styles.muted}>
-                          No evidence recorded yet.
-                        </p>
-                      )}
-                    </details>
+                    </details>}
                     <button
                       className="focus-link"
                       onClick={() =>
@@ -581,8 +627,16 @@ export function ProfessionalDevelopment({ go }: Props) {
                   </section>
                 );
               })}
-            </div>
+              </div>
+            </details>
           </section>
+
+          {pathway && requirementSet && (
+            <details className={`focus-card ${styles.evidenceDisclosure}`}>
+              <summary>Pathway setup and mentor review</summary>
+              {guide}
+            </details>
+          )}
 
           <footer className={styles.actions}>
             <button
@@ -642,7 +696,18 @@ export function ProfessionalDevelopment({ go }: Props) {
         />
       )}
       {editingEvidence !== undefined && pathway && (
-        <EvidenceEditor
+        editingEvidence?.payload.recordedResult === true ? (
+          <ResultEditor
+            item={editingEvidence}
+            sites={sites}
+            people={people}
+            close={() => setEditingEvidence(undefined)}
+            saved={async () => {
+              await refresh();
+              setEditingEvidence(undefined);
+            }}
+          />
+        ) : <EvidenceEditor
           pathway={pathway}
           requirementSets={requirementSets}
           existing={editingEvidence?.entityId ? editingEvidence : null}
@@ -695,9 +760,11 @@ export function ProfessionalDevelopment({ go }: Props) {
           pathwayEvidence={pathwayEvidence}
           openEvidence={(item) => { setRequirementTarget(null); setDetailEvidence(item); }}
           close={() => setRequirementTarget(null)}
-          addEvidence={() => {
+          addEvidence={(existing) => {
             const target = requirementTarget;
-            const rule = target.requirement.requirement.rule;
+            const { rule, key, label } = target.requirement.requirement;
+            const quickResult = rule.source === 'professional-evidence' &&
+              typeof rule.evidenceType === 'string' && typeof rule.activityCode === 'string' && rule.result === 'passed';
             const evidenceType = typeof rule.evidenceType === 'string' && rule.evidenceType
               ? rule.evidenceType
               : rule.scope === 'requirement' && target.requirement.requirement.kind === 'manual'
@@ -705,10 +772,15 @@ export function ProfessionalDevelopment({ go }: Props) {
             setRequirementTarget(null);
             setEditingEvidence({
               ...emptyEvidence(pathway.entityId, evidenceType),
-              entityId: '',
+              ...existing,
+              entityId: existing?.entityId ?? '',
               requirementSetId: target.requirementSet.entityId,
-              requirementKey: target.requirement.requirement.key,
-              payload: typeof rule.activityCode === 'string' ? { activityCode: rule.activityCode } : {},
+              requirementKey: key,
+              payload: {
+                ...existing?.payload,
+                ...(typeof rule.activityCode === 'string' ? { activityCode: rule.activityCode } : {}),
+                ...(quickResult ? { recordedResult: true, criterionLabel: label, evaluatorRequired: rule.evaluatorRequired === true } : {}),
+              },
             } as Stored<ProfessionalEvidenceRecord>);
           }}
           linkCandidate={async (candidate) => {
@@ -1140,6 +1212,115 @@ function ReferenceEditor({
   );
 }
 
+function ResultEditor({
+  item, sites, people, close, saved,
+}: {
+  item: Stored<ProfessionalEvidenceRecord>;
+  sites: Array<Stored<DiveSiteRecord>>;
+  people: Array<Stored<PersonRecord>>;
+  close: () => void;
+  saved: () => Promise<void>;
+}) {
+  const exercise = WATER_EXERCISES.find(entry => entry.key === item.payload.exerciseKey);
+  const water = item.evidenceType === 'stamina' && Boolean(exercise);
+  const title = exercise?.label || evidenceText(item.payload.criterionLabel) || 'Assessment result';
+  const academic = item.evidenceType === 'exam-result' || item.evidenceType === 'knowledge-review';
+  const originalDate = new Date(item.occurredAt);
+  const initialDate = new Date(originalDate.getTime() - originalDate.getTimezoneOffset() * 60_000)
+    .toISOString().slice(0, 10);
+  const [date, setDate] = useState(initialDate);
+  const [completed, setCompleted] = useState(water ? item.payload.completed === true : item.payload.result === 'passed');
+  const [location, setLocation] = useState(evidenceText(item.payload.location) ||
+    sites.find(site => site.entityId === item.relatedSiteId)?.name || evidenceText(item.payload.conditions));
+  const [assessor, setAssessor] = useState(evidenceText(item.payload.assessorName) ||
+    people.find(person => person.entityId === item.evaluatorPersonId)?.name || '');
+  const [mark, setMark] = useState(evidenceText(water ? item.payload.evaluatorScore : item.payload.mark));
+  const [notes, setNotes] = useState(item.notes ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event: React.SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const recordedMark = mark === '' || (water && !completed) ? null : Number(mark);
+      const { entityId, ...record } = item;
+      await saveProfessionalEvidence({
+        ...record,
+        ...(entityId ? { entityId } : {}),
+        occurredAt: date === initialDate ? item.occurredAt : new Date(`${date}T00:00:00`).toISOString(),
+        evaluatorPersonId: people.find(person => person.name === assessor.trim())?.entityId ?? null,
+        relatedSiteId: sites.find(site => site.name === location.trim())?.entityId ?? null,
+        payload: {
+          ...item.payload,
+          title: evidenceText(item.payload.title) || title,
+          completed,
+          location: location.trim(),
+          assessorName: assessor.trim(),
+          ...(water ? {
+            attemptMode: recordedMark === null ? 'practice' : 'formal',
+            evaluatorScore: recordedMark,
+          } : {
+            result: completed ? 'passed' : item.payload.result === 'not-passed' ? 'not-passed' : 'incomplete',
+            mark: recordedMark,
+          }),
+        },
+        notes,
+      });
+      await saved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not save this result.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const assessorRequired = completed && (water ? mark !== '' : item.payload.evaluatorRequired === true);
+  return (
+    <RecordEditorWorkspace busy={busy} label={title} contentClassName={`${styles.editor} ${styles.resultEditor}`} close={close}>
+      <form onSubmit={submit}>
+        <fieldset disabled={busy} className={styles.formGrid}>
+          <div className={`${styles.span2} ${styles.resultCompletion}`}>
+            <label><input type="checkbox" checked={completed} onChange={event => setCompleted(event.target.checked)} /> {water ? 'Completed' : 'Completed and passed'}</label>
+          </div>
+          <label>Date
+            <input type="date" required value={date} max={nowLocal().slice(0, 10)} onChange={event => setDate(event.target.value)} />
+          </label>
+          <label>Location{water ? '' : ' (optional)'}
+            <input required={water} value={location} list="result-locations" onChange={event => setLocation(event.target.value)} />
+          </label>
+          <datalist id="result-locations">
+            {sites.map(site => <option key={site.entityId} value={site.name} />)}
+          </datalist>
+          <label>{academic ? 'Assessor or learning platform' : 'Assessed by'}{assessorRequired ? '' : ' (optional)'}
+            <input required={assessorRequired} value={assessor} list="result-assessors" onChange={event => setAssessor(event.target.value)} />
+          </label>
+          <datalist id="result-assessors">
+            {people.map(person => <option key={person.entityId} value={person.name} />)}
+          </datalist>
+          {water && completed && <label>Mark awarded
+            <select value={mark} onChange={event => setMark(event.target.value)}>
+              <option value="">No mark awarded</option>
+              {[1, 2, 3, 4, 5].map(score => <option key={score} value={score}>{score} / 5</option>)}
+            </select>
+          </label>}
+          {!water && academic && <label>Mark (%) (optional)
+            <input type="number" min={0} max={100} step="any" value={mark} onChange={event => setMark(event.target.value)} />
+          </label>}
+          <label className={styles.span2}>Notes (optional)
+            <textarea rows={2} value={notes} onChange={event => setNotes(event.target.value)} />
+          </label>
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          <button type="submit" className="focus-primary" disabled={busy}>{busy ? 'Saving…' : 'Save result'}</button>
+        </footer>
+      </form>
+    </RecordEditorWorkspace>
+  );
+}
+
 function EvidenceEditor({
   pathway,
   requirementSets,
@@ -1217,6 +1398,108 @@ function EvidenceEditor({
   const capturedCircuit = isSkillCircuitRubric(capturedRule?.rubric) ? capturedRule.rubric : null;
   const categoryFields = professionalAssessmentFields(evidenceType, structuredItemKey,
     Boolean(base.payload.rubricId), capturedCircuit);
+  const isAssessed = Boolean(base.payload.rubricId) || categoryFields.some(field => field.key === 'result');
+  const mainFields = base.payload.rubricId ? categoryFields :
+    categoryFields.filter(field => field.key === 'activityCode' || field.key === 'result' || field.key === 'activity');
+  const optionalFields = categoryFields.filter(field => !mainFields.includes(field));
+
+  function renderField(field: ProfessionalEvidenceFieldDefinition) {
+    return (
+      <label
+        key={field.key}
+        className={field.kind === 'textarea' ? styles.span2 : undefined}
+      >
+        {field.label}
+        {field.kind === 'textarea' ? (
+          <textarea
+            value={evidenceText(payloadValues[field.key] ?? '')}
+            onChange={(event) =>
+              setPayloadValues((current) => ({
+                ...current,
+                [field.key]: event.target.value,
+              }))
+            }
+          />
+        ) : field.kind === 'select' ? (
+          <select
+            value={evidenceText(payloadValues[field.key] ?? '')}
+            onChange={(event) =>
+              setPayloadValues((current) => ({
+                ...current,
+                [field.key]: event.target.value,
+              }))
+            }
+          >
+            <option value="">Not recorded</option>
+            {field.options?.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : field.kind === 'boolean' ? (
+          <select
+            value={
+              payloadValues[field.key] === true
+                ? 'yes'
+                : payloadValues[field.key] === false
+                  ? 'no'
+                  : ''
+            }
+            onChange={(event) =>
+              setPayloadValues((current) => ({
+                ...current,
+                [field.key]:
+                  event.target.value === ''
+                    ? null
+                    : event.target.value === 'yes',
+              }))
+            }
+          >
+            <option value="">Not recorded</option>
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select>
+        ) : field.kind === 'number' ? (
+          <span className={styles.unitInput}>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={field.min}
+              step={field.step ?? 'any'}
+              value={
+                payloadValues[field.key] == null
+                  ? ''
+                  : evidenceText(payloadValues[field.key])
+              }
+              onChange={(event) =>
+                setPayloadValues((current) => ({
+                  ...current,
+                  [field.key]:
+                    event.target.value === ''
+                      ? null
+                      : Number(event.target.value),
+                }))
+              }
+            />
+            {field.suffix && <small>{field.suffix}</small>}
+          </span>
+        ) : (
+          <input
+            value={evidenceText(payloadValues[field.key] ?? '')}
+            placeholder={field.placeholder}
+            onChange={(event) =>
+              setPayloadValues((current) => ({
+                ...current,
+                [field.key]: event.target.value,
+              }))
+            }
+          />
+        )}
+      </label>
+    );
+  }
+
   async function submit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -1262,7 +1545,7 @@ function EvidenceEditor({
       <RecordEditorWorkspace
         busy={busy}
         label={
-          existing ? 'Edit professional evidence' : 'Log professional evidence'
+          existing ? 'Edit evidence' : 'Log evidence'
         }
         contentClassName={styles.editor}
         close={() => {
@@ -1270,28 +1553,6 @@ function EvidenceEditor({
         }}
       >
         <form onSubmit={(event) => void submit(event)}>
-          <header>
-            <div>
-              <span className="focus-eyebrow">PROFESSIONAL EVIDENCE</span>
-              <h2>{existing ? 'Edit evidence' : 'Log experience'}</h2>
-              {base.requirementKey && (
-                <p>
-                  This evidence will retain a link to requirement{' '}
-                  <code>{base.requirementKey}</code> and its captured
-                  requirement version.
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              className="focus-icon"
-              data-dialog-close
-              onClick={close}
-              aria-label="Close evidence editor"
-            >
-              <X />
-            </button>
-          </header>
           <fieldset disabled={busy} className={styles.formGrid}>
             <label>
               Evidence type
@@ -1308,7 +1569,7 @@ function EvidenceEditor({
               </select>
             </label>
             <label>
-              Occurred at
+              Date and time
               <input
                 required
                 type="datetime-local"
@@ -1316,234 +1577,171 @@ function EvidenceEditor({
                 onChange={(event) => setOccurredAt(event.target.value)}
               />
             </label>
-            <label>
-              Related Dive
-              <select
-                value={relatedDiveId}
-                onChange={(event) => setRelatedDiveId(event.target.value)}
-              >
-                <option value="">No Dive link</option>
-                {dives.map((dive) => (
-                  <option key={dive.entityId} value={dive.entityId}>
-                    {dive.date} · {dive.site}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Related certification
-              <select
-                value={relatedCertificationId}
-                onChange={(event) =>
-                  setRelatedCertificationId(event.target.value)
-                }
-              >
-                <option value="">No certification link</option>
-                {certifications.map((cert) => (
-                  <option key={cert.entityId} value={cert.entityId}>
-                    {cert.agency} · {cert.certification || cert.level}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <fieldset className={styles.span2}>
-              <legend>Related Skill Evidence</legend>
-              <div className={styles.peopleChoices}>
-                {skillEvidence.map((item) => {
-                  const skill = skills.find((candidate) =>
-                    [candidate.entityId, candidate.skillKey, candidate.key]
-                      .filter(Boolean)
-                      .includes(item.skillKey),
-                  );
-                  return (
-                    <label key={item.entityId}>
-                      <input
-                        type="checkbox"
-                        checked={relatedSkillEvidenceIds.includes(
-                          item.entityId,
-                        )}
-                        onChange={(event) =>
-                          setRelatedSkillEvidenceIds((current) =>
-                            event.target.checked
-                              ? [...new Set([...current, item.entityId])]
-                              : current.filter((id) => id !== item.entityId),
-                          )
-                        }
-                      />
-                      {skill ? skillRecordName(skill) : 'Saved Skill'} ·{' '}
-                      {item.performedAt
-                        ? new Date(item.performedAt).toLocaleDateString('en-GB')
-                        : 'undated'}
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-            <label>
-              Related Site
-              <select
-                value={relatedSiteId}
-                onChange={(event) => setRelatedSiteId(event.target.value)}
-              >
-                <option value="">No Site link</option>
-                {sites.map((site) => (
-                  <option key={site.entityId} value={site.entityId}>
-                    {site.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Evaluator / mentor
-              <select
-                value={evaluatorPersonId}
-                onChange={(event) => setEvaluatorPersonId(event.target.value)}
-              >
-                <option value="">No evaluator recorded</option>
-                {people.map((person) => (
-                  <option key={person.entityId} value={person.entityId}>
-                    {person.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <fieldset className={styles.span2}>
-              <legend>Other people involved</legend>
-              <div className={styles.peopleChoices}>
-                {people.map((person) => (
-                  <label key={person.entityId}>
-                    <input
-                      type="checkbox"
-                      checked={relatedPersonIds.includes(person.entityId)}
-                      onChange={(event) =>
-                        setRelatedPersonIds((current) =>
-                          event.target.checked
-                            ? [...new Set([...current, person.entityId])]
-                            : current.filter((id) => id !== person.entityId),
-                        )
-                      }
-                    />
-                    {person.name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <label>
+            {!mainFields.length && <label>
               Title / activity
               <input
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder="What was practised or completed?"
               />
-            </label>
-            {categoryFields.map((field) => (
-              <label
-                key={field.key}
-                className={field.kind === 'textarea' ? styles.span2 : undefined}
-              >
-                {field.label}
-                {field.kind === 'textarea' ? (
-                  <textarea
-                    value={evidenceText(payloadValues[field.key] ?? '')}
-                    onChange={(event) =>
-                      setPayloadValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                  />
-                ) : field.kind === 'select' ? (
-                  <select
-                    value={evidenceText(payloadValues[field.key] ?? '')}
-                    onChange={(event) =>
-                      setPayloadValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                  >
-                    <option value="">Not recorded</option>
-                    {field.options?.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : field.kind === 'boolean' ? (
-                  <select
-                    value={
-                      payloadValues[field.key] === true
-                        ? 'yes'
-                        : payloadValues[field.key] === false
-                          ? 'no'
-                          : ''
-                    }
-                    onChange={(event) =>
-                      setPayloadValues((current) => ({
-                        ...current,
-                        [field.key]:
-                          event.target.value === ''
-                            ? null
-                            : event.target.value === 'yes',
-                      }))
-                    }
-                  >
-                    <option value="">Not recorded</option>
-                    <option value="yes">Yes</option>
-                    <option value="no">No</option>
-                  </select>
-                ) : field.kind === 'number' ? (
-                  <span className={styles.unitInput}>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min={field.min}
-                      step={field.step ?? 'any'}
-                      value={
-                        payloadValues[field.key] == null
-                          ? ''
-                          : evidenceText(payloadValues[field.key])
-                      }
-                      onChange={(event) =>
-                        setPayloadValues((current) => ({
-                          ...current,
-                          [field.key]:
-                            event.target.value === ''
-                              ? null
-                              : Number(event.target.value),
-                        }))
-                      }
-                    />
-                    {field.suffix && <small>{field.suffix}</small>}
-                  </span>
-                ) : (
-                  <input
-                    value={evidenceText(payloadValues[field.key] ?? '')}
-                    placeholder={field.placeholder}
-                    onChange={(event) =>
-                      setPayloadValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                  />
-                )}
+            </label>}
+            {mainFields.map(renderField)}
+            {isAssessed && (
+              <label>
+                Evaluator / mentor
+                <select
+                  value={evaluatorPersonId}
+                  onChange={(event) => setEvaluatorPersonId(event.target.value)}
+                >
+                  <option value="">No evaluator recorded</option>
+                  {people.map((person) => (
+                    <option key={person.entityId} value={person.entityId}>
+                      {person.name}
+                    </option>
+                  ))}
+                </select>
               </label>
-            ))}
+            )}
             <label className={styles.span2}>
-              Outcome / detail
-              <textarea
-                value={detail}
-                onChange={(event) => setDetail(event.target.value)}
-              />
-            </label>
-            <label className={styles.span2}>
-              Notes
+              Notes (optional)
               <textarea
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
               />
             </label>
+            <details className={`${styles.span2} ${styles.evidenceDisclosure}`}>
+              <summary>More details (optional)</summary>
+              <div className={styles.formGrid}>
+                {optionalFields.map(renderField)}
+                {mainFields.length > 0 && <label>
+                  Title
+                  <input value={title} onChange={event => setTitle(event.target.value)} />
+                </label>}
+                <label className={styles.span2}>
+                  Outcome
+                  <textarea value={detail} onChange={(event) => setDetail(event.target.value)} />
+                </label>
+              </div>
+            </details>
+            <details className={`${styles.span2} ${styles.evidenceDisclosure}`}>
+              <summary>Optional record links</summary>
+              <div className={styles.formGrid}>
+                <label>
+                  Related Dive
+                  <select
+                    value={relatedDiveId}
+                    onChange={(event) => setRelatedDiveId(event.target.value)}
+                  >
+                    <option value="">No Dive link</option>
+                    {dives.map((dive) => (
+                      <option key={dive.entityId} value={dive.entityId}>
+                        {dive.date} · {dive.site}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Related certification
+                  <select
+                    value={relatedCertificationId}
+                    onChange={(event) =>
+                      setRelatedCertificationId(event.target.value)
+                    }
+                  >
+                    <option value="">No certification link</option>
+                    {certifications.map((cert) => (
+                      <option key={cert.entityId} value={cert.entityId}>
+                        {cert.agency} · {cert.certification || cert.level}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <details className={`${styles.span2} ${styles.evidenceDisclosure}`}>
+                  <summary>Related Skill Evidence</summary>
+                  <div className={styles.peopleChoices}>
+                    {skillEvidence.map((item) => {
+                      const skill = skills.find((candidate) =>
+                        [candidate.entityId, candidate.skillKey, candidate.key]
+                          .filter(Boolean)
+                          .includes(item.skillKey),
+                      );
+                      return (
+                        <label key={item.entityId}>
+                          <input
+                            type="checkbox"
+                            checked={relatedSkillEvidenceIds.includes(
+                              item.entityId,
+                            )}
+                            onChange={(event) =>
+                              setRelatedSkillEvidenceIds((current) =>
+                                event.target.checked
+                                  ? [...new Set([...current, item.entityId])]
+                                  : current.filter((id) => id !== item.entityId),
+                              )
+                            }
+                          />
+                          {skill ? skillRecordName(skill) : 'Saved Skill'} ·{' '}
+                          {item.performedAt
+                            ? new Date(item.performedAt).toLocaleDateString('en-GB')
+                            : 'undated'}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </details>
+                <label>
+                  Related Site
+                  <select
+                    value={relatedSiteId}
+                    onChange={(event) => setRelatedSiteId(event.target.value)}
+                  >
+                    <option value="">No Site link</option>
+                    {sites.map((site) => (
+                      <option key={site.entityId} value={site.entityId}>
+                        {site.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!isAssessed && (
+                  <label>
+                    Evaluator / mentor
+                    <select
+                      value={evaluatorPersonId}
+                      onChange={(event) => setEvaluatorPersonId(event.target.value)}
+                    >
+                      <option value="">No evaluator recorded</option>
+                      {people.map((person) => (
+                        <option key={person.entityId} value={person.entityId}>
+                          {person.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <details className={styles.span2}>
+                  <summary>Other people involved (optional)</summary>
+                  <div className={styles.peopleChoices}>
+                    {people.map((person) => (
+                      <label key={person.entityId}>
+                        <input
+                          type="checkbox"
+                          checked={relatedPersonIds.includes(person.entityId)}
+                          onChange={(event) =>
+                            setRelatedPersonIds((current) =>
+                              event.target.checked
+                                ? [...new Set([...current, person.entityId])]
+                                : current.filter((id) => id !== person.entityId),
+                            )
+                          }
+                        />
+                        {person.name}
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              </div>
+            </details>
           </fieldset>
           {error && (
             <p role="alert" className="dive-save-error">
@@ -1551,15 +1749,7 @@ function EvidenceEditor({
             </p>
           )}
           <footer>
-            <button
-              type="button"
-              className="focus-secondary"
-              data-dialog-close
-              onClick={close}
-            >
-              Cancel
-            </button>
-            <button className="focus-primary" disabled={busy}>
+            <button type="submit" className="focus-primary" disabled={busy}>
               {busy ? 'Saving…' : 'Save evidence'}
             </button>
           </footer>
@@ -1711,11 +1901,11 @@ function EvidenceDetail({
           </div>
           <div>
             <small>Site</small>
-            <b>{site?.name || 'None'}</b>
+            <b>{evidenceText(item.payload.location) || site?.name || 'None'}</b>
           </div>
           <div>
             <small>Evaluator</small>
-            <b>{evaluator?.name || 'None'}</b>
+            <b>{evidenceText(item.payload.assessorName) || evaluator?.name || 'None'}</b>
           </div>
           <div>
             <small>Other people</small>
@@ -1793,7 +1983,7 @@ function RequirementDialog({
   pathwayEvidence: Array<Stored<ProfessionalEvidenceRecord>>;
   openEvidence: (item: Stored<ProfessionalEvidenceRecord>) => void;
   close: () => void;
-  addEvidence: () => void;
+  addEvidence: (existing?: Stored<ProfessionalEvidenceRecord>) => void;
   linkCandidate: (
     candidate: EvaluatedProfessionalRequirement['evidence'][number],
   ) => Promise<void>;
@@ -1802,11 +1992,14 @@ function RequirementDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const rule = requirement.requirement.rule;
+  const assessmentResult = rule.source === 'professional-evidence' && typeof rule.activityCode === 'string' &&
+    typeof rule.evidenceType === 'string' && rule.result === 'passed';
   const olderCandidates = pathwayEvidence.filter(item =>
     item.evidenceType !== 'requirement-link' &&
-    (!rule.evidenceType || item.evidenceType === rule.evidenceType)).map(item => ({
+    (!rule.evidenceType || item.evidenceType === rule.evidenceType) &&
+    (!assessmentResult || !item.payload.activityCode || item.payload.activityCode === rule.activityCode)).map(item => ({
       kind: 'professional-evidence' as const, id: item.entityId,
-      label: `${item.evidenceType} · ${new Date(item.occurredAt).toLocaleDateString('en-GB')}`,
+      label: `${evidenceText(item.payload.title) || item.evidenceType} · ${new Date(item.occurredAt).toLocaleDateString('en-GB')}`,
     }));
   const uniqueEvidence = [...requirement.evidence, ...olderCandidates].filter(
     (item, index, all) =>
@@ -1856,7 +2049,7 @@ function RequirementDialog({
             <X />
           </button>
         </header>
-        <section className={styles.requirementMeta}>
+        {!assessmentResult && <section className={styles.requirementMeta}>
           <p>
             <b>Agency:</b> {requirementSet.agency}
           </p>
@@ -1870,45 +2063,54 @@ function RequirementDialog({
           <p>
             <b>State:</b> {stateLabels[requirement.state]}
           </p>
-        </section>
-        <section>
-          <h3>Evidence candidates / links</h3>
+        </section>}
+        <details className={styles.evidenceDisclosure}>
+          <summary>Saved evidence ({uniqueEvidence.length})</summary>
           {uniqueEvidence.length ? (
             <ul className={styles.linkList}>
-              {uniqueEvidence.map((item) => (
-                <li key={`${item.kind}:${item.id}`}>
-                  <b>{item.kind}</b>
-                  <span>{item.label}</span>
-                  {item.kind === 'professional-evidence' && pathwayEvidence.some(evidence => evidence.entityId === item.id) && <button type="button" className="focus-link" onClick={() => openEvidence(pathwayEvidence.find(evidence => evidence.entityId === item.id)!)}>Open source</button>}
-                  {!pathwayEvidence.some(
-                    (evidence) =>
-                      evidence.requirementSetId === requirementSet.entityId &&
-                      evidence.requirementKey === requirement.requirement.key &&
-                      ((item.kind === 'professional-evidence' && evidence.entityId === item.id) ||
-                        (evidence.payload.sourceKind === item.kind && evidence.payload.sourceId === item.id)),
-                  ) ? (
-                    <button
-                      type="button"
-                      className="focus-link"
-                      disabled={busy}
-                      onClick={() => void link(item)}
-                    >
-                      Link to this requirement
-                    </button>
-                  ) : (
-                    <em>Linked</em>
-                  )}
-                </li>
-              ))}
+              {uniqueEvidence.map((item) => {
+                const source = item.kind === 'professional-evidence'
+                  ? pathwayEvidence.find(evidence => evidence.entityId === item.id) : undefined;
+                const canRecordResult = assessmentResult && source && source.evidenceType === rule.evidenceType &&
+                  (!source.requirementKey || (source.requirementSetId === requirementSet.entityId &&
+                    source.requirementKey === requirement.requirement.key));
+                return (
+                  <li key={`${item.kind}:${item.id}`}>
+                    <b>{item.kind}</b>
+                    <span>{item.label}</span>
+                    {source && <button type="button" className="focus-link" onClick={() => openEvidence(source)}>Open source</button>}
+                    {canRecordResult ? (
+                      <button type="button" className="focus-link" disabled={busy} onClick={() => addEvidence(source)}>
+                        Use saved evidence
+                      </button>
+                    ) : !pathwayEvidence.some(
+                      (evidence) =>
+                        evidence.requirementSetId === requirementSet.entityId &&
+                        evidence.requirementKey === requirement.requirement.key &&
+                        ((item.kind === 'professional-evidence' && evidence.entityId === item.id) ||
+                          (evidence.payload.sourceKind === item.kind && evidence.payload.sourceId === item.id)),
+                    ) ? (
+                      <button
+                        type="button"
+                        className="focus-link"
+                        disabled={busy}
+                        onClick={() => void link(item)}
+                      >
+                        Link to this requirement
+                      </button>
+                    ) : (
+                      <em>Linked</em>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className={styles.muted}>
-              No matching canonical evidence candidate is currently available.
-              Add explicit evidence without copying the underlying Dive, Skill,
-              Site or Person.
+              {assessmentResult ? 'No saved evidence matches this criterion yet.' : 'No matching evidence is available yet.'}
             </p>
           )}
-        </section>
+        </details>
         {error && (
           <p role="alert" className="dive-save-error">
             {error}
@@ -1921,10 +2123,10 @@ function RequirementDialog({
           <button
             className="focus-primary"
             disabled={busy}
-            onClick={addEvidence}
+            onClick={() => addEvidence()}
           >
             <UserCheck size={16} />
-            Add evidence for this version
+            {assessmentResult ? 'Record result' : 'Add evidence for this version'}
           </button>
         </footer>
       </AccessibleDialog>

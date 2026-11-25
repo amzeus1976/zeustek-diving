@@ -59,6 +59,8 @@ export interface WaterSkillsAttempt {
   handsOutFinalTwo?: boolean | undefined;
   supportCount?: number | undefined;
   evaluatorScore?: number | undefined;
+  recordedResult?: boolean | undefined;
+  assessorName?: string | undefined;
   confinedWater?: boolean | undefined;
   tooDeepToStand?: boolean | undefined;
   equipmentComplete?: boolean | undefined;
@@ -91,9 +93,15 @@ export function scoreWaterSkillsAttempt(rubric: WaterSkillsRubric, attempt: Wate
   if (!WATER_EXERCISES.some(item => item.key === attempt.exerciseKey)) reasons.push('Unknown exercise.');
   if (attempt.mode !== 'formal' && attempt.mode !== 'practice') reasons.push('Choose formal or practice.');
   if (!Number.isFinite(Date.parse(attempt.occurredAt))) reasons.push('Record a valid date.');
-  if (attempt.mode === 'formal' && !attempt.evaluatorPersonId) reasons.push('Formal assessment needs a named evaluator.');
+  const hasEvaluator = Boolean(attempt.evaluatorPersonId || (attempt.recordedResult && attempt.assessorName?.trim()));
+  if (attempt.mode === 'formal' && !hasEvaluator) reasons.push('Formal assessment needs a named evaluator.');
   if (!reasons.length) {
-    if (attempt.exerciseKey === 'swim-400' || attempt.exerciseKey === 'snorkel-800' || attempt.exerciseKey === 'tow-100') {
+    if (attempt.recordedResult) {
+      if (attempt.completed === true && Number.isInteger(attempt.evaluatorScore) &&
+        attempt.evaluatorScore! >= 1 && attempt.evaluatorScore! <= 5 && attempt.mode === 'formal') {
+        score = attempt.evaluatorScore!;
+      }
+    } else if (attempt.exerciseKey === 'swim-400' || attempt.exerciseKey === 'snorkel-800' || attempt.exerciseKey === 'tow-100') {
       const requiredDistance = attempt.exerciseKey === 'swim-400' ? 400 : attempt.exerciseKey === 'snorkel-800' ? 800 : 100;
       if (attempt.distanceM !== requiredDistance) reasons.push(`Record the full ${requiredDistance} m distance.`);
       if (!validDuration(attempt.durationSec)) reasons.push('Record a positive timed duration.');
@@ -127,7 +135,7 @@ export function scoreWaterSkillsAttempt(rubric: WaterSkillsRubric, attempt: Wate
       }
     }
   }
-  return { id: attempt.id, score, reasons, warnings, formalQualifying: score !== null && attempt.mode === 'formal' && Boolean(attempt.evaluatorPersonId) && warnings.length === 0, attempt };
+  return { id: attempt.id, score, reasons, warnings, formalQualifying: score !== null && attempt.mode === 'formal' && hasEvaluator && warnings.length === 0, attempt };
 }
 
 export function projectWaterSkills(rubric: WaterSkillsRubric, attempts: WaterSkillsAttempt[]) {
@@ -136,6 +144,9 @@ export function projectWaterSkills(rubric: WaterSkillsRubric, attempts: WaterSki
       .map(attempt => scoreWaterSkillsAttempt(rubric, attempt))
       .sort((a, b) => b.attempt.occurredAt.localeCompare(a.attempt.occurredAt) || b.id.localeCompare(a.id));
     return { ...exercise, attempts: rows, latest: rows[0] ?? null,
+      completed: rows.find(row => row.attempt.recordedResult
+        ? row.attempt.completed === true && row.attempt.rubricId === rubric.id
+        : row.score !== null && row.warnings.length === 0) ?? null,
       formal: rows.find(row => row.formalQualifying) ?? null,
       best: [...rows].filter(row => row.score !== null && row.warnings.length === 0).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0] ?? null };
   });
@@ -148,8 +159,11 @@ export function projectWaterSkills(rubric: WaterSkillsRubric, attempts: WaterSki
     : 'in_progress';
   return { rubricId: rubric.id, exercises, total, maximum: 25, target: rubric.combinedTarget,
     status,
-    incompleteAttemptCount: exercises.reduce((sum, item) => sum + item.attempts.filter(attempt => attempt.score === null).length, 0),
-    needsEvaluatorCount: exercises.reduce((sum, item) => sum + item.attempts.filter(attempt => attempt.attempt.mode === 'formal' && !attempt.attempt.evaluatorPersonId).length, 0),
+    incompleteAttemptCount: exercises.reduce((sum, item) => sum + item.attempts.filter(row =>
+      row.attempt.recordedResult ? row.attempt.completed !== true : row.score === null).length, 0),
+    needsEvaluatorCount: exercises.reduce((sum, item) => sum + item.attempts.filter(row =>
+      row.attempt.mode === 'formal' && !row.attempt.evaluatorPersonId &&
+      !(row.attempt.recordedResult && row.attempt.assessorName?.trim())).length, 0),
     complete, minimumProgressMet: complete && total >= rubric.combinedTarget,
     pointsToTarget: Math.max(0, rubric.combinedTarget - total),
     pointsAboveTarget: complete ? Math.max(0, total - rubric.combinedTarget) : 0,

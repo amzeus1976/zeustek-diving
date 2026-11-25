@@ -5,6 +5,18 @@ import { DIVE_RECORD_KINDS } from '../lib/record-identity';
 const read = (path: string) => readFileSync(path, 'utf8').replace(/\s+/g, ' ');
 
 describe('T08 Professional Development shell and architecture', () => {
+  it('starts evidence lists, optional editor fields and established pathway setup collapsed', () => {
+    const component = read('components/professional-development.tsx');
+    for (const summary of ['Evidence library', 'Recorded evidence', 'Optional record links', 'More details', 'Pathway setup and mentor review']) {
+      const disclosure = [...component.matchAll(/<details\b([^>]*)>\s*<summary>([^<]+)/g)]
+        .find((match) => match[2]?.startsWith(summary));
+      expect(disclosure?.[1]).toBeDefined();
+      expect(disclosure?.[1]).not.toMatch(/\bopen\s*=/);
+    }
+    expect(component.indexOf('Pathway setup and mentor review')).toBeGreaterThan(component.indexOf('Readiness evidence'));
+    expect(component).toContain('{(!pathway || !requirementSet) && guide}');
+  });
+
   it('contains the native pathway selector even when its option is longer than a phone viewport', () => {
     const css = read('components/professional-development.module.css');
     const selector = css.match(/\.pathwayBar select\s*\{([^}]+)\}/)?.[1];

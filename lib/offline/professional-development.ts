@@ -416,8 +416,9 @@ export function professionalWaterSkillsProgress(
       item.evidenceType === 'stamina' && item.requirementSetId === requirementSetId &&
       item.requirementKey === requirementKey && Date.parse(item.occurredAt) <= asOf.getTime() &&
       WATER_EXERCISES.some(exercise => exercise.key === item.payload.exerciseKey) &&
-      (!item.relatedDiveId || context.dives.some(dive => dive.entityId === item.relatedDiveId)) &&
-      (!item.relatedSiteId || context.sites.some(site => site.entityId === item.relatedSiteId)))
+      (item.payload.recordedResult === true || (
+        (!item.relatedDiveId || context.dives.some(dive => dive.entityId === item.relatedDiveId)) &&
+        (!item.relatedSiteId || context.sites.some(site => site.entityId === item.relatedSiteId)))))
     .map(item => ({
       id: item.entityId,
       exerciseKey: item.payload.exerciseKey as WaterSkillsAttempt['exerciseKey'],
@@ -438,6 +439,8 @@ export function professionalWaterSkillsProgress(
       handsOutFinalTwo: item.payload.handsOutFinalTwo as boolean | undefined,
       supportCount: item.payload.supportCount as number | undefined,
       evaluatorScore: item.payload.evaluatorScore as number | undefined,
+      recordedResult: item.payload.recordedResult === true,
+      assessorName: typeof item.payload.assessorName === 'string' ? item.payload.assessorName : undefined,
       confinedWater: item.payload.confinedWater as boolean | undefined,
       tooDeepToStand: item.payload.tooDeepToStand as boolean | undefined,
       equipmentComplete: item.payload.equipmentComplete as boolean | undefined,
@@ -675,6 +678,15 @@ export async function saveProfessionalEvidence(
       !WATER_EXERCISES.some(item => item.key === input.payload.exerciseKey) ||
       (input.payload.attemptMode !== 'practice' && input.payload.attemptMode !== 'formal'))
       throw new Error('Select a valid exercise and attempt mode from the captured water-skills version.');
+    if (input.payload.recordedResult === true) {
+      const { completed, assessorName, evaluatorScore, location, attemptMode } = input.payload;
+      if (typeof completed !== 'boolean' || typeof location !== 'string' || !location.trim())
+        throw new Error('Record the completion status and location.');
+      if (evaluatorScore != null && (!completed || !Number.isInteger(evaluatorScore) ||
+        Number(evaluatorScore) < 1 || Number(evaluatorScore) > 5 || attemptMode !== 'formal' ||
+        typeof assessorName !== 'string' || !assessorName.trim()))
+        throw new Error('A mark requires a completed exercise and a named assessor.');
+    }
   }
   if (input.evidenceType === 'skills-circuit' && input.payload.rubricId) {
     const set = (await listProfessionalRequirementSets()).find(item => item.entityId === input.requirementSetId);
@@ -687,6 +699,23 @@ export async function saveProfessionalEvidence(
       (input.payload.attemptMode !== 'practice' && input.payload.attemptMode !== 'formal') ||
       !Number.isInteger(input.payload.evaluatorScore) || Number(input.payload.evaluatorScore) < 1 || Number(input.payload.evaluatorScore) > 5)
       throw new Error('Select a valid skill, score and attempt mode from the captured circuit version.');
+  }
+  if (input.payload.recordedResult === true && !input.payload.rubricId) {
+    const set = (await listProfessionalRequirementSets()).find(item => item.entityId === input.requirementSetId);
+    const pathway = (await listProfessionalPathways()).find(item => item.entityId === input.pathwayId);
+    const criterion = set?.requirements.find(item => item.key === input.requirementKey);
+    const rule = criterion?.rule;
+    const { completed, result, mark, assessorName } = input.payload;
+    if (!pathway || !set || set.agency !== pathway.agency || set.pathwayKey !== pathway.pathwayKey ||
+      criterion?.kind !== 'assessment' || rule?.source !== 'professional-evidence' || rule.result !== 'passed' ||
+      rule.evidenceType !== input.evidenceType || rule.activityCode !== input.payload.activityCode)
+      throw new Error('Select a valid assessment criterion before recording the result.');
+    if (typeof completed !== 'boolean' || (completed ? result !== 'passed' : result !== 'not-passed' && result !== 'incomplete'))
+      throw new Error('Record a valid assessment result.');
+    if (completed && rule.evaluatorRequired === true && (typeof assessorName !== 'string' || !assessorName.trim()))
+      throw new Error('Enter the assessor or learning platform that recorded the result.');
+    if (mark != null && (typeof mark !== 'number' || !Number.isFinite(mark) || mark < 0 || mark > 100))
+      throw new Error('Enter a percentage from 0 to 100.');
   }
   return saveRecord('professional-evidence', {
     ...input,
@@ -1203,7 +1232,11 @@ export function evaluateProfessionalRequirement(
         detail: progress.complete
           ? `${progress.total}/25 recorded formal points; ${progress.minimumProgressMet ? 'the 15-point progress target is met' : `${progress.pointsToTarget} to the 15-point progress target`}. Instructor review is still required; this is not a PADI pass claim.`
           : `${progress.total}/25 partial formal points; ${5 - progress.contributingIds.length} exercise(s) need qualifying evidence. This is not a PADI pass claim.`,
-        evidence: progress.contributingIds.map(id => ({ kind: 'professional-evidence' as const, id, label: 'Contributing water-skills attempt' })) };
+        evidence: progress.exercises.flatMap(row => {
+          const result = row.formal ?? (row.completed?.attempt.recordedResult ? row.completed : null);
+          return result ? [{ kind: 'professional-evidence' as const, id: result.id,
+            label: `${row.label} · ${row.formal ? `${row.formal.score}/5` : 'completed without an assessed mark'}` }] : [];
+        }) };
     }
     if (rule.source === 'professional-evidence') {
       const evidenceType = stringRule(rule, 'evidenceType');
@@ -1211,24 +1244,35 @@ export function evaluateProfessionalRequirement(
       const expectedResult = stringRule(rule, 'result');
       if (!evidenceType || !activityCode || expectedResult !== 'passed')
         return { requirement, state: 'unknown', detail: 'The captured assessment rule needs an exact evidence type, activity code and passing result.', evidence: explicitLinks };
-      const matches = scopedSources.filter(({ item }) =>
+      const academic = evidenceType === 'exam-result' || evidenceType === 'knowledge-review';
+      const scopedIds = new Set(scopedSources.map(({ item }) => item.entityId));
+      const earlierAcademic = academic && context.pathwayId
+        ? professionalEvidenceOfType(context, evidenceType).filter(item =>
+          !item.requirementSetId && !item.requirementKey && !scopedIds.has(item.entityId))
+          .map(item => ({ item, linkId: null }))
+        : [];
+      const matches = [...scopedSources, ...earlierAcademic].filter(({ item }) =>
         item.evidenceType === evidenceType &&
         item.payload.activityCode === activityCode &&
         item.payload.result === expectedResult &&
+        (item.payload.recordedResult === true
+          ? item.payload.completed === true &&
+            (!rule.evaluatorRequired || (typeof item.payload.assessorName === 'string' && item.payload.assessorName.trim()))
+          : (
         (!rule.evaluatorRequired || Boolean(item.evaluatorPersonId && context.people.some(person => person.entityId === item.evaluatorPersonId))) &&
         (!item.evaluatorPersonId || context.people.some(person => person.entityId === item.evaluatorPersonId)) &&
         (!item.relatedDiveId || context.dives.some(dive => dive.entityId === item.relatedDiveId)) &&
         (!item.relatedSiteId || context.sites.some(site => site.entityId === item.relatedSiteId)) &&
         (!item.relatedCertificationId || context.certifications.some(cert => cert.entityId === item.relatedCertificationId)) &&
         [...new Set([...(item.relatedSkillEvidenceIds ?? []), ...(item.relatedSkillEvidenceId ? [item.relatedSkillEvidenceId] : [])])].every(id => context.skillEvidence.some(skill => skill.entityId === id)) &&
-        (item.relatedPersonIds ?? []).every(id => context.people.some(person => person.entityId === id))
+        (item.relatedPersonIds ?? []).every(id => context.people.some(person => person.entityId === id))))
       );
       return matches.length
-        ? { requirement, state: 'satisfied', detail: 'A version-linked evaluator result meets this captured assessment.', evidence: matches.flatMap(({ item, linkId }) => [
-          { kind: 'professional-evidence' as const, id: item.entityId, label: `${item.evidenceType} · ${new Date(item.occurredAt).toLocaleDateString('en-GB')}` },
+        ? { requirement, state: 'satisfied', detail: 'A recorded result meets this captured assessment.', evidence: matches.flatMap(({ item, linkId }) => [
+          { kind: 'professional-evidence' as const, id: item.entityId, label: `${requirement.label} · ${new Date(item.occurredAt).toLocaleDateString('en-GB')}${typeof item.payload.mark === 'number' ? ` · ${item.payload.mark}%` : ''}` },
           ...(linkId ? [{ kind: 'professional-evidence' as const, id: linkId, label: 'Requirement version link' }] : []),
         ]) }
-        : { requirement, state: 'not_satisfied', detail: 'No exact, valid, evaluator-backed result is linked to this captured requirement version.', evidence: explicitLinks };
+        : { requirement, state: 'not_satisfied', detail: 'Record a passing result for this criterion and include who assessed it.', evidence: explicitLinks };
     }
     if (rule.source && rule.source !== 'canonical-skill')
       return { requirement, state: 'unknown', detail: 'Unsupported assessment evidence source.', evidence: explicitLinks };
