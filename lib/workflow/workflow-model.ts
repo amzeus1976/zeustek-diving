@@ -1,4 +1,4 @@
-export type WorkflowSectionKey = 'overview' | 'gear' | 'dive-data' | 'trip-event-planning' | 'dive-preparation' | 'diving-cpd' | 'admin';
+export type WorkflowSectionKey = 'overview' | 'gear' | 'dive-data' | 'trip-event-planning' | 'dive-preparation' | 'breath-work' | 'diving-cpd' | 'admin';
 
 export interface WorkflowRoute {
   route: string;
@@ -17,6 +17,7 @@ export const WORKFLOW_SECTIONS: Array<{ key: WorkflowSectionKey; label: string; 
   { key: 'trip-event-planning', label: 'Trip / Event Planning', purpose: 'Bookings, travel, expeditions and future diving aspirations.' },
   { key: 'dive-preparation', label: 'Dive Preparation', purpose: 'Prepare a specific dive, its team, conditions, equipment, emergency arrangements and gas.' },
   { key: 'diving-cpd', label: 'Diving CPD', purpose: 'Certifications, skills, knowledge, bibliography, news and professional development.' },
+  { key: 'breath-work', label: 'Breath Work', purpose: 'Dry relaxation, supervised breath holds, skill demos and private practice reflections.' },
   { key: 'admin', label: 'Admin', purpose: 'Configuration, logs, backups, exports and system data tools.' },
 ];
 
@@ -49,6 +50,11 @@ export const WORKFLOW_ROUTES: WorkflowRoute[] = [
   { route: 'Dive Media', label: 'Dive Bibliography', legacyLabels: ['Dive Bibliography'], section: 'diving-cpd', implemented: true, description: 'Books, articles, podcasts, videos and learning media.' },
   { route: 'Dive News', label: 'Dive News', legacyLabels: [], section: 'diving-cpd', implemented: true, description: 'News sources and archive.' },
   { route: 'Professional Development', label: 'Professional Development', legacyLabels: ['Dive Professional Development'], section: 'diving-cpd', implemented: true, description: 'Professional readiness and evidence.' },
+  { route: 'Breath Work', label: 'Breath Work overview', legacyLabels: ['Breathwork'], section: 'breath-work', implemented: true, description: 'Relaxation and dry breath practice overview.' },
+  { route: 'Breath Practice', label: 'Dry Practice', legacyLabels: [], section: 'breath-work', implemented: true, description: 'Guided relaxation, body awareness and supervised dry holds.' },
+  { route: 'Breath Skills', label: 'Skills & Demos', legacyLabels: [], section: 'breath-work', implemented: true, description: 'Illustrated dry breath practice skills.' },
+  { route: 'Breath Journal', label: 'Practice Journal', legacyLabels: [], section: 'breath-work', implemented: true, description: 'Private breath practice records and reflections.' },
+  { route: 'Breath Safety', label: 'Safety & Guidance', legacyLabels: [], section: 'breath-work', implemented: true, description: 'Breath hold safety and dry practice boundaries.' },
   { route: 'Admin', label: 'Site Logs', legacyLabels: ['Admin', 'Logs'], section: 'admin', implemented: true, description: 'Application, release, sync and action diagnostics.' },
   { route: 'Settings', label: 'Site Configuration', legacyLabels: ['Configuration', 'Site Configuration'], section: 'admin', implemented: true, description: 'Grouped application settings and configuration cards.' },
   { route: 'Data & Backups', label: 'Data & Backups', legacyLabels: ['Backups', 'Sync', 'Imports'], section: 'admin', implemented: true, description: 'Import, export, backup, restore and sync tools.' },

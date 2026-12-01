@@ -32,7 +32,7 @@ describe('T10.5 workflow model', () => {
 
   it('separates trip/event logistics from dive-specific preparation', () => {
     expect(WORKFLOW_SECTIONS.map((section) => section.label)).toEqual([
-      'Overview', 'Gear', 'Dive Data', 'Trip / Event Planning', 'Dive Preparation', 'Diving CPD', 'Admin',
+      'Overview', 'Gear', 'Dive Data', 'Trip / Event Planning', 'Dive Preparation', 'Diving CPD', 'Breath Work', 'Admin',
     ]);
   });
 

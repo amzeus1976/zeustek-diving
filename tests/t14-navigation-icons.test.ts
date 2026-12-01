@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync,existsSync} from 'node:fs';
 import {WORKFLOW_ROUTES} from '../lib/workflow/workflow-model';
 import {NAVIGATION_ICONS,navigationIconForRoute} from '../lib/brand/navigation-icons';
+import {BREATH_WORK_ICON_NAMES} from '../lib/breathwork/navigation';
+import {resolveZeusTekIcon} from '../lib/brand/zeustek-icon-resolver';
 
 const root=new URL('../',import.meta.url);
 const file=(path:string)=>new URL(path,root);
@@ -21,15 +23,25 @@ const expected:Record<string,string>={
 };
 
 describe('31 supplied navigation artworks',()=>{
-  it('covers every current route once, with the exact approved individual artwork',()=>{
-    expect(WORKFLOW_ROUTES).toHaveLength(31);
-    expect(Object.keys(NAVIGATION_ICONS).sort()).toEqual(WORKFLOW_ROUTES.map(route=>route.route).sort());
+  it('retains the exact approved individual artwork for all 31 original routes',()=>{
+    const suppliedRoutes=WORKFLOW_ROUTES.filter(route=>route.section!=='breath-work');
+    expect(suppliedRoutes).toHaveLength(31);
+    expect(Object.keys(NAVIGATION_ICONS).sort()).toEqual(suppliedRoutes.map(route=>route.route).sort());
     expect(new Set(Object.values(NAVIGATION_ICONS).map(icon=>icon.src)).size).toBe(31);
     for(const [route,name] of Object.entries(expected))expect(navigationIconForRoute(route)?.src).toBe(`/brand/icons/navigation/${name}`);
     expect(navigationIconForRoute('Insights')?.src).toMatch(/insights\.png$/);
     expect(navigationIconForRoute('People')?.src).toMatch(/people\.png$/);
     expect(navigationIconForRoute('Dive Centres')?.src).toMatch(/dive_centres\.png$/);
     expect(WORKFLOW_ROUTES.find(route=>route.route==='People')?.label).toBe('People');
+  });
+  it('uses existing ZeusTek domain artwork for the additional Breath Work routes',()=>{
+    const routes=WORKFLOW_ROUTES.filter(route=>route.section==='breath-work');
+    expect(routes).toHaveLength(5);
+    for(const route of routes){
+      const icon=resolveZeusTekIcon(BREATH_WORK_ICON_NAMES[route.route]);
+      expect(icon).not.toBeNull();
+      expect(existsSync(file(`public${icon!.src}`))).toBe(true);
+    }
   });
   it('retains byte-identical masters and loads only 128px alpha PNG derivatives in navigation',()=>{
     for(const icon of Object.values(NAVIGATION_ICONS)){
