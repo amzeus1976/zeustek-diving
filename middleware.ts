@@ -4,6 +4,7 @@ export function middleware(request: NextRequest) {
   const response = NextResponse.next();
   if (
     request.nextUrl.pathname === '/' ||
+    request.nextUrl.pathname === '/breathwork' ||
     request.nextUrl.pathname === '/public-profile' ||
     request.nextUrl.pathname === '/share' ||
     request.nextUrl.pathname.startsWith('/share/')
@@ -14,4 +15,4 @@ export function middleware(request: NextRequest) {
   }
   return response;
 }
-export const config = { matcher: ['/', '/public-profile', '/share/:path*'] };
+export const config = { matcher: ['/', '/breathwork', '/public-profile', '/share/:path*'] };

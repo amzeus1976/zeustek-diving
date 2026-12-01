@@ -83,6 +83,7 @@ describe('T13 route and terminology preservation', () => {
       'Trip / Event Planning',
       'Dive Preparation',
       'Diving CPD',
+      'Breath Work',
       'Admin',
     ]);
     expect(workflowRoutesForSection('dive-preparation').map((route) => route.label)).toEqual([

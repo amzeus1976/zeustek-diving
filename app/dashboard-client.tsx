@@ -126,6 +126,8 @@ const KnowledgeCentre=lazy(()=>import('@/components/knowledge-centre').then(modu
 const DiveComputerData=lazy(()=>import('@/components/dive-computer-data').then(module=>({default:module.DiveComputerData})));
 import { DivingCalendarBookings } from '@/components/planning/diving-calendar-bookings';
 const GasPlanning=lazy(()=>import('@/components/planning/gas-planning').then(module=>({default:module.GasPlanning})));
+const BreathWorkWorkspace=lazy(()=>import('@/components/breathwork/breathwork-app').then(module=>({default:module.BreathWorkWorkspace})));
+import { breathWorkView, BREATH_WORK_ICON_NAMES } from '@/lib/breathwork/navigation';
 import { CollapsibleWorkCard } from '@/components/workflow/collapsible-work-card';
 import { SyntheticFixtureReview } from '@/components/workflow/synthetic-fixture-review';
 import { WorkflowContextStrip } from '@/components/workflow/workflow-context-strip';
@@ -265,6 +267,7 @@ import { MANUAL_SITE_CATALOG, manualSiteRecord } from '@/lib/manual-site-catalog
 import { INSIGHT_AWARD_COUNTS, INSIGHT_AWARD_DEFINITIONS, normaliseInsightAwardCount } from '@/lib/insights/insight-awards';
 
 const workflowIcons: Record<string, LucideIcon> = {
+  'Breath Work': Waves, 'Breath Practice': Clock, 'Breath Skills': BookOpen, 'Breath Journal': ListChecks, 'Breath Safety': ShieldCheck,
   Overview: House, Insights: BarChart3, Equipment: Wrench, 'Loadouts & Gas': Wrench, 'Cylinders & Gas': Cylinder,
   'Gear Wishlist': ShoppingBag, Logbook: BookOpen, 'Dive Computer Imports': Download,
   Sites: MapPin, 'Dive Site Map': Compass, People: Users, Albums: Images,
@@ -275,7 +278,7 @@ const workflowIcons: Record<string, LucideIcon> = {
   'Dive News': Newspaper, 'Professional Development': GraduationCap, Admin: ListChecks,
   Settings: Settings2, 'Data & Backups': Database, 'Diver Summary Export': Download,
 };
-const domainIconNames: Record<string,string> = {Overview:'overview',Insights:'insights',Logbook:'logbook','Dive Computer Imports':'dive-computer-imports',Sites:'sites','Dive Site Map':'dive-location-map',People:'people','Dive Centres':'dive-centres','Diving Calendar & Bookings':'calendar',Trips:'trips','Dive Plans':'dive-planning','Gas Planning':'gas-planning',Equipment:'equipment','Loadouts & Gas':'equipment','Cylinders & Gas':'cylinders','Dive Bucket List':'bucket-list',Training:'certifications','Skills & Currency':'dive-skills','Technical Diving':'technical-diving'};
+const domainIconNames: Record<string,string> = {...BREATH_WORK_ICON_NAMES,Overview:'overview',Insights:'insights',Logbook:'logbook','Dive Computer Imports':'dive-computer-imports',Sites:'sites','Dive Site Map':'dive-location-map',People:'people','Dive Centres':'dive-centres','Diving Calendar & Bookings':'calendar',Trips:'trips','Dive Plans':'dive-planning','Gas Planning':'gas-planning',Equipment:'equipment','Loadouts & Gas':'equipment','Cylinders & Gas':'cylinders','Dive Bucket List':'bucket-list',Training:'certifications','Skills & Currency':'dive-skills','Technical Diving':'technical-diving'};
 const quickNavigation = ['Overview', 'Logbook', 'Dive Plans', 'Equipment', 'Data & Backups']
   .map((route) => WORKFLOW_ROUTES.find((item) => item.route === route))
   .filter((item): item is (typeof WORKFLOW_ROUTES)[number] => Boolean(item));
@@ -494,6 +497,7 @@ function RecordDetail({
 export default function DiveApp({ userId }: { userId: string }) {
   configureDiveStore(userId);
   const [active, setActive] = useState('Overview');
+  const breathView = breathWorkView(active);
   const [destinationTab,setDestinationTab]=useState('');
   const [destinationKey,setDestinationKey]=useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -604,6 +608,7 @@ export default function DiveApp({ userId }: { userId: string }) {
           )}
           <Suspense fallback={<output className="focus-copy">Loading workspace…</output>}>
           {active === 'Changelog' && <AppChangelog />}
+          {breathView && <BreathWorkWorkspace key={active} initialView={breathView} go={go} />}
             {active === 'Logbook' && <Logbook openLog={openNewDive} go={go} />}
           {active === 'Equipment' && <Equipment />}{' '}
           {active === 'Loadouts & Gas' && <Loadouts />}{' '}

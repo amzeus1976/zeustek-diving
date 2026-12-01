@@ -1245,6 +1245,10 @@ export default function PhoneApp({
                 ))}
             </div>
           </Detail>
+          <Detail title="Breath Work">
+            <p className={styles.muted}>Guided dry practice, illustrated skills and your private practice journal. Opens in the full ZeusTek interface.</p>
+            <button disabled={!online || !!pending.length || pauseEdits || busy} onClick={() => void fullInterface('Breath Work')}>Open Breath Work</button>
+          </Detail>
           <Detail title="Interface & device">
             <p className={styles.muted}>
               Choose the interface on this device. Desktop layout is unchanged.
