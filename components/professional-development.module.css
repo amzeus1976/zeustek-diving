@@ -435,8 +435,7 @@
 }
 .evidenceDisclosure > summary {
   min-height: 44px;
-  display: flex;
-  align-items: center;
+  padding-block: 10px;
   cursor: pointer;
 }
 .page button,
@@ -469,6 +468,25 @@
 }
 
 :global([data-record-editor-workspace]) .editor,:global([data-record-editor-workspace]) .referenceEditor{width:100%;max-width:100%;max-height:none;overflow:visible}
+
+.editor.resultEditor {
+  max-width: 36rem;
+  margin-inline: auto;
+}
+
+.resultCompletion label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.resultCompletion input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+}
 
 .waterWorkspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 .waterWorkspace progress { width: 100%; height: 12px; accent-color: #f99b22; }

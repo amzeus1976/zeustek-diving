@@ -66,6 +66,16 @@ describe('T09 derived Experience & Analytics', () => {
     expect(dives).toEqual(original);
   });
 
+  it('keeps confined-water time while counting only open-water dives', () => {
+    const metrics = headlineAnalytics([
+      base('open-water', { totalElapsedMin: null, bottomTimeMin: 35 }),
+      base('pool', { totalElapsedMin: null, bottomTimeMin: 20, diveTypes: ['Pool (indoor)'] }),
+      base('confined', { totalElapsedMin: null, bottomTimeMin: 15, diveTypes: ['Confined Water'] }),
+    ]);
+    expect(metrics.totalDives.value).toBe(1);
+    expect(metrics.totalDiveTimeMin.value).toBe(70);
+  });
+
   it('never turns missing depth or SAC values into zero', () => {
     const dives = [
       base('a', { averageDepthM: null, rmvRate: null, cylinders: [] }),

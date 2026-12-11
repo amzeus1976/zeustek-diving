@@ -68,6 +68,31 @@ describe('T14 #58 water skills progress scoring', () => {
     expect(scoreWaterSkillsAttempt(rubric, tread({ durationSec: 899 })).score).toBeNull();
     expect(scoreWaterSkillsAttempt(rubric, tread({ handsOutFinalTwo: undefined })).score).toBeNull();
   });
+  it('links checkbox results to the exercise and counts only a named assessor’s awarded mark', () => {
+    const requirement: ProfessionalRequirementDefinition = { key: 'water-progress', label: 'Five-exercise progress',
+      kind: 'assessment', rule: { source: 'water-skills', rubric } };
+    const item: Stored<ProfessionalEvidenceRecord> = {
+      entityId: 'tread-result', pathwayId: 'path-1', evidenceType: 'stamina', occurredAt: '2026-09-20T12:00:00Z',
+      requirementSetId: 'set-v3', requirementKey: 'water-progress', relatedSiteId: 'archived-pool',
+      relatedDiveId: null, relatedSkillEvidenceId: null, evaluatorPersonId: null, attachmentIds: [],
+      notes: null, createdAt: '', modifiedAt: '',
+      payload: { rubricId: rubric.id, exerciseKey: 'tread-15', recordedResult: true, completed: true,
+        location: 'Training pool', attemptMode: 'formal', evaluatorScore: 5, assessorName: 'Instructor' },
+    };
+    const context: ProfessionalEvaluationContext = { pathwayId: 'path-1', dives: [], certifications: [],
+      skills: [], skillEvidence: [], professionalEvidence: [item], sites: [], people: [],
+      asOf: new Date('2026-09-25T12:00:00Z') };
+    const evaluate = (payload: Record<string, unknown> = {}) => evaluateProfessionalRequirement(requirement, 'set-v3', {
+      ...context, professionalEvidence: [{ ...item, payload: { ...item.payload, ...payload } }],
+    });
+    expect(evaluate().detail).toContain('5/25 partial formal points');
+    expect(evaluate().evidence[0]).toMatchObject({ id: 'tread-result', label: '15-minute tread / float · 5/5' });
+    expect(evaluate({ attemptMode: 'practice', evaluatorScore: null }).evidence[0]?.label)
+      .toContain('completed without an assessed mark');
+    expect(evaluate({ assessorName: '' }).detail).toContain('0/25 partial formal points');
+    expect(evaluate({ completed: false }).evidence).toHaveLength(0);
+    expect(evaluate({ rubricId: 'older-rubric' }).evidence).toHaveLength(0);
+  });
   it('takes exchange score only from an evaluator and warns about contradictory observations', () => {
     expect(scoreWaterSkillsAttempt(rubric, exchange(4)).score).toBe(4);
     expect(scoreWaterSkillsAttempt(rubric, exchange(4, { evaluatorPersonId: null })).score).toBeNull();

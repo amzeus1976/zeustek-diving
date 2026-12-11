@@ -93,7 +93,7 @@ import {deriveDiveDayNumbers,previewDiveOfDay} from '@/lib/logbook/dive-of-day';
 import { EditorSections } from '@/components/editor-sections';
 import { SiteCoordinateAudit } from '@/components/site-coordinate-audit';
 import { DiveSettingActivity } from '@/components/dive-setting-activity';
-import { summedRuntime, DIVE_ACTIVITIES, diveCompleteness, normaliseMyMaps } from '@/lib/dive-record-details';
+import { summedRuntime, DIVE_ACTIVITIES, diveCompleteness, isConfinedWaterDive, normaliseMyMaps } from '@/lib/dive-record-details';
 import { equipmentRecentDates } from '@/lib/offline/equipment-usage';
 import { parseMediaRecommendations } from '@/lib/media-import';
 import { configureDiveStore,currentDiveAccount,refreshDiveRecords,hasCloudSnapshot,diveOperation } from '@/lib/offline/dive-store';
@@ -1179,7 +1179,7 @@ function Logbook({ openLog, go }: { openLog: () => void; go: (next: string) => v
           }}
           remove={() => void remove(viewing)}
           rows={[
-            ['Dive number', viewing.diveNumber ? `#${viewing.diveNumber}` : 'Not recorded'],
+            ['Dive number', isConfinedWaterDive(viewing) ? 'Confined water' : viewing.diveNumber ? `#${viewing.diveNumber}` : 'Not recorded'],
             ['Dive of the day', `${diveDayNumbers.get(viewing.entityId)?.label??'—'}${diveDayNumbers.get(viewing.entityId)?.provisional?' · provisional ordering':''}`],
             ['Mode', viewing.diveMode === 'technical-training' ? 'Technical training' : viewing.diveMode === 'recreational-training' ? 'Recreational training' : viewing.isTechnicalDive || viewing.diveMode === 'technical' ? 'Technical' : 'Recreational'],
             ['Date', viewing.date],
@@ -1279,7 +1279,7 @@ function Logbook({ openLog, go }: { openLog: () => void; go: (next: string) => v
                 <h3 className="icon-title"><ZeusTekIcon id={resolveDiveIconId(dive)} size={28}/><span>{dive.site}</span></h3>
                 <p>{dive.notes || 'Manual dive log'}</p>
                 <div className="log-metrics">
-                  <span className="log-metric" title="Dive number"><Hash size={17}/>{dive.diveNumber ?? '—'}</span>
+                  <span className="log-metric" title="Dive number"><Hash size={17}/>{isConfinedWaterDive(dive) ? 'Confined water' : dive.diveNumber ?? '—'}</span>
                   <span className="log-metric" aria-label={`Dive of the day ${diveDayNumbers.get(dive.entityId)?.label??'unknown'}`} title={diveDayNumbers.get(dive.entityId)?.provisional?'Provisional: missing or equal start times; ties use lifetime number.':'Ordered by start time on this date'}>Day {diveDayNumbers.get(dive.entityId)?.label??'—'}{diveDayNumbers.get(dive.entityId)?.provisional?'*':''}</span>
                   <span className="log-metric" title="Maximum depth"><ZeusTekIcon id="deep-dive" size={22}/>{dive.maxDepthM ?? '—'} m</span>
                   <span className="log-metric" title="Bottom time"><ZeusTekIcon id="timed-dive" size={22}/>{dive.bottomTimeMin ?? '—'} min</span>
@@ -3583,10 +3583,10 @@ function CourseMapPage({ go }: { go: (next: string) => void }) {
   return <>
     <div className="course-map-page-head">
       <div><span className="focus-eyebrow">PADI · TDI · PREREQUISITES</span><h1>Interactive course maps</h1></div>
-      <div className="course-summary-strip"><span><b>{certifications.length}</b> recorded qualifications</span><span><b>{qualifyingPadiSpecialties(certifications)}</b> qualifying PADI specialties</span><span><b>{dives.length}</b> logged dives</span></div>
+      <div className="course-summary-strip"><span><b>{certifications.length}</b> recorded qualifications</span><span><b>{qualifyingPadiSpecialties(certifications)}</b> qualifying PADI specialties</span><span><b>{dives.filter((dive) => !isConfinedWaterDive(dive)).length}</b> logged open-water dives</span></div>
     </div>
     {trainingLink&&<LinkedTrainingRecord record={trainingLink.record}/> }
-    <CoursePlanner certifications={certifications} progress={progress} diveCount={dives.length} refresh={refresh} go={go} />
+    <CoursePlanner certifications={certifications} progress={progress} diveCount={dives.filter((dive) => !isConfinedWaterDive(dive)).length} refresh={refresh} go={go} />
   </>;
 }
 
@@ -4833,6 +4833,7 @@ function DiveModal({
   const [diveEntities,setDiveEntities]=useState<Array<Stored<OperatorRecord>>>([]);
   const [entityStatus,setEntityStatus]=useState('');
   const [diveTypes, setDiveTypes] = useState<string[]>(item?.diveTypes ?? []);
+  const confinedWater = isConfinedWaterDive({ diveTypes });
   const [waterType, setWaterType] = useState<NonNullable<DiveRecord['waterType']>>(
     item?.waterType ?? '',
   );
@@ -4972,19 +4973,23 @@ function DiveModal({
     );
   }, [item]);
   useEffect(() => {
+    if (confinedWater) {
+      setDiveNumber('');
+      return;
+    }
     const key = `${date}T${timeIn || '23:59'}`;
     const earlier = dives.filter(
       (dive) =>
-        dive.entityId !== item?.entityId &&
+        dive.entityId !== item?.entityId && !isConfinedWaterDive(dive) &&
         `${dive.date}T${dive.timeIn || '23:59'}` <= key,
     ).length;
     setDiveNumber(String(diveNumberStart + earlier));
-  }, [date, diveNumberStart, dives, item?.entityId, timeIn]);
+  }, [confinedWater, date, diveNumberStart, dives, item?.entityId, timeIn]);
 
   const previousTotal = dives
     .filter((dive) => dive.entityId !== item?.entityId && dive.date <= date)
-    .reduce((total, dive) => total + (dive.totalElapsedMin ?? dive.bottomTimeMin ?? 0), 0);
-  const thisDiveTime = optionalNumber(elapsedTime) ?? optionalNumber(time) ?? 0;
+    .reduce((total, dive) => total + (dive.bottomTimeMin ?? 0), 0);
+  const thisDiveTime = optionalNumber(time) ?? 0;
   const diveOfDay=previewDiveOfDay({entityId:item?.entityId,date,timeIn,diveNumber:Number(diveNumber)||undefined},dives);
   const currentDiveKey = `${date}T${timeIn || '23:59'}`;
   const previousDive = [...dives]
@@ -5111,7 +5116,7 @@ function DiveModal({
   }
 
   async function submit() {
-    if (!site.trim() || !diveNumber || !timeIn || !timeOut) return;
+    if (!site.trim() || (!confinedWater && !diveNumber) || !timeIn || !timeOut) return;
     if (wholeDiveRmv != null && (!Number.isFinite(wholeDiveRmv) || wholeDiveRmv <= 0)) {
       setGasRateStatus('Whole-dive RMV must be a positive number.');
       return;
@@ -5174,7 +5179,7 @@ function DiveModal({
       site: site.trim(),
       siteId: resolvedSiteId,
       siteSource,
-      diveNumber: Number(diveNumber),
+      diveNumber: confinedWater ? undefined : Number(diveNumber),
       date,
       timeIn,
       timeOut,
@@ -5300,14 +5305,14 @@ function DiveModal({
     } finally { setSaving(false); }
   }
   return (
-    <RecordEditorWorkspace label={item ? 'Edit dive' : 'Log a dive'} close={close} save={submit} busy={saving} saveLabel="Save dive" saveDisabled={!site.trim() || !diveNumber || !timeIn || !timeOut} value={{cylinders,decoStops,diveTeamIds,buddyIds,diveLeaderId,hiredEquipment,equipmentIds,equipmentSetIds,operatorId,vesselId,operator,vessel,weather,airTemp,surfaceTemp,minimumTemp,windSpeed,waveHeight,visibility}} contentClassName="dive-log-modal">
+    <RecordEditorWorkspace label={item ? 'Edit dive' : 'Log a dive'} close={close} save={submit} busy={saving} saveLabel="Save dive" saveDisabled={!site.trim() || (!confinedWater && !diveNumber) || !timeIn || !timeOut} value={{cylinders,decoStops,diveTeamIds,buddyIds,diveLeaderId,hiredEquipment,equipmentIds,equipmentSetIds,operatorId,vesselId,operator,vessel,weather,airTemp,surfaceTemp,minimumTemp,windSpeed,waveHeight,visibility}} contentClassName="dive-log-modal">
         <EditorSections selector=".dive-form-section"/>
         <section className="dive-form-section">
           <span className="focus-eyebrow">DIVE IDENTITY & SITE</span>
           <div className="field-grid field-grid-four">
             <label>
               Dive number · automatic
-              <input type="number" min="1" value={diveNumber} readOnly />
+              <input value={confinedWater ? "Confined water" : diveNumber} readOnly />
             </label>
             <label>Dive of the day · automatic<input aria-label="Dive of the day" value={diveOfDay.label} readOnly/><small>{diveOfDay.provisional?'Provisional until start times are known; equal times use the lifetime number.':'Starts01 for each date, ordered by start time.'}</small></label>
             <label>
@@ -5396,7 +5401,7 @@ function DiveModal({
             </div>
           )}
           <p className="pressure-safety-note">Do not use this feature to conduct or plan a dive. Follow your training, current dive computer, and the original table instructions.</p>
-          <div className="dive-total-strip"><span>Before <strong>{previousTotal} min</strong></span><span>This dive <strong>{thisDiveTime} min</strong></span><span>New total <strong>{previousTotal + thisDiveTime} min</strong></span></div>
+          <div className="dive-total-strip"><span>Bottom time before <strong>{previousTotal} min</strong></span><span>This dive <strong>{thisDiveTime} min</strong></span><span>New total <strong>{previousTotal + thisDiveTime} min</strong></span></div>
         </section>
 
         <details className="dive-form-section">
