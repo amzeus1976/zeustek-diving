@@ -594,3 +594,21 @@ body,.focus-app{font-size:1rem}
 @media(max-width:800px){.skill-batch-layout{grid-template-columns:minmax(0,1fr)}.skill-batch-common,.skill-batch-row{padding:12px}.dive-view-selector{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:var(--zt-radius-card)}.dive-view-pill{width:100%;padding:8px}}
 .workflow-nav-group .zeustek-asset-icon{transform:scale(var(--zt-nav-icon-scale,1));transform-origin:center}
 @media(max-width:700px){.media-lightbox{grid-template-columns:minmax(0,1fr);padding:12px}.media-lightbox>div{grid-column:1}.media-lightbox img{max-width:calc(100vw - 24px);max-height:calc(100dvh - 100px)}.media-lightbox-prev,.media-lightbox-next{position:absolute!important;top:50%;transform:translateY(-50%)}.media-lightbox-prev{left:12px}.media-lightbox-next{right:12px}.media-lightbox-close{right:12px!important;top:12px!important}}
+
+.dive-time-summary{margin-bottom:16px}
+.dive-time-summary h2{margin:0 0 12px}
+.dive-time-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px;margin:0}
+.dive-time-breakdown>div{padding:12px;border:1px solid var(--zt-border,#343434);border-radius:10px}
+.dive-time-breakdown dt{color:var(--zt-text-muted,#aaa)}
+.dive-time-breakdown dt small{display:block;font-size:.8rem}
+.dive-time-breakdown dd{margin:5px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.dive-time-summary .focus-copy{margin-top:10px}
+.loadout-sort{display:inline-grid;gap:5px;margin:0 0 12px}
+.loadout-sort select,.gear-multi-filter select{min-height:44px;padding:8px;color:inherit;background:var(--zt-surface,#121212);border:1px solid var(--zt-border,#343434);border-radius:8px}
+.gear-multi-filters{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.gear-multi-filter{position:relative}
+.gear-multi-filter>summary{padding:10px 14px;min-height:44px;cursor:pointer;border:1px solid var(--zt-border,#343434);border-radius:8px}
+.gear-multi-filter-panel{display:grid;gap:10px;position:absolute;z-index:5;top:calc(100% + 4px);left:0;min-width:220px;max-width:min(290px,85vw);padding:12px;background:var(--zt-surface,#121212);border:1px solid var(--zt-border,#343434);border-radius:8px;box-shadow:0 8px 20px #0008}
+.gear-multi-filter-panel label{display:grid;gap:5px}
+.gear-multi-filter-panel button{justify-self:start}
+@media(max-width:600px){.gear-multi-filter{width:100%}.gear-multi-filter-panel{position:static;max-width:none;box-shadow:none}}

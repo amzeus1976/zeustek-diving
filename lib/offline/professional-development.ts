@@ -319,6 +319,7 @@ export const PROFESSIONAL_EVIDENCE_FIELDS: Partial<
   'pool-session': [
     { key: 'sessionName', label: 'Session name', kind: 'text', placeholder: 'Divemaster pool practice' },
     { key: 'sessionDurationMin', label: 'Session duration', kind: 'number', min: 0, step: 1, suffix: 'min' },
+    { key: 'bottomTimeMin', label: 'Scuba bottom time', kind: 'number', min: 0, step: 1, suffix: 'min', placeholder: 'Actual time underwater' },
     { key: 'activities', label: 'Skills and exercises practised', kind: 'textarea' },
     { key: 'outcome', label: 'Progress, feedback and next steps', kind: 'textarea' },
   ],
@@ -580,7 +581,7 @@ export const PROFESSIONAL_EVIDENCE_CATEGORIES: Array<{
   {
     type: 'pool-session',
     label: 'Pool sessions',
-    description: 'Log confined-water practice, session duration and feedback. Link a Logbook entry for underwater scuba time.',
+    description: 'Log pool practice, feedback and actual scuba bottom time. A linked confined-water dive supplies its recorded bottom time.',
   },
   {
     type: 'workshop',
