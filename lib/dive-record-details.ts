@@ -1,4 +1,10 @@
 import type { DiveRecord } from './offline/dives';
+export function isConfinedWaterDive(dive: Pick<DiveRecord, 'diveTypes'>): boolean {
+  return dive.diveTypes?.some((tag) =>
+    ['confined water', 'pool', 'pool (indoor)', 'pool (outdoor)'].includes(tag.trim().toLowerCase()),
+  ) ?? false;
+}
+
 export function elapsedRuntime(timeIn?: string, timeOut?: string): number | null {
   if (!/^\d{2}:\d{2}$/.test(timeIn ?? '') || !/^\d{2}:\d{2}$/.test(timeOut ?? '')) return null;
   const [ih = 0, im = 0] = timeIn!.split(':').map(Number); const [oh = 0, om = 0] = timeOut!.split(':').map(Number);

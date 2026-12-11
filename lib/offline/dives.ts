@@ -1,3 +1,4 @@
+import { isConfinedWaterDive } from '../dive-record-details';
 import { listLocalDiveRecords, saveLocalRecord, deleteLocalRecord, diveOperation } from './dive-store';
 
 
@@ -184,8 +185,8 @@ export async function listDives(): Promise<Array<DiveRecord & { entityId: string
 
 }
 
-export async function saveDive(input: Omit<DiveRecord, 'source' | 'createdAt' | 'modifiedAt'> & {entityId?:string;source?:DiveRecord['source']}) {
-  return diveOperation(`save:dive:${JSON.stringify(input)}`, 'Saving dive locally…', () => saveLocalRecord('dive',{...input,source:input.source ?? 'manual'}));
+export async function saveDive(input: Omit<DiveRecord, 'source' | 'createdAt' | 'modifiedAt' | 'diveNumber'> & {entityId?:string;source?:DiveRecord['source'];diveNumber?:number|undefined}) {
+  return diveOperation(`save:dive:${JSON.stringify(input)}`, 'Saving dive locally…', () => saveLocalRecord('dive',{...input,diveNumber:isConfinedWaterDive(input) ? undefined : input.diveNumber,source:input.source ?? 'manual'}));
 }
 export async function deleteDive(entityId:string) {
   return diveOperation(`delete:${entityId}`, 'Deleting dive locally…', () => deleteLocalRecord(entityId));
@@ -207,9 +208,9 @@ export async function renumberDivesByChronology(startAt = 1) {
 
   });
 
-  for (const [index, dive] of ordered.entries()) {
-
-    const number = Math.max(1, startAt) + index;
+  let nextDiveNumber = Math.max(1, startAt);
+  for (const dive of ordered) {
+    const number = isConfinedWaterDive(dive) ? undefined : nextDiveNumber++;
 
     if (dive.diveNumber === number) continue;
 

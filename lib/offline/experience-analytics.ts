@@ -1,4 +1,5 @@
 import type { DiveRecord } from './dives';
+import { isConfinedWaterDive } from '../dive-record-details';
 import type { ReusableLoadoutRecord } from './loadouts-gas';
 import type { DiveSiteRecord, Stored } from './dive-planning';
 import {matchesAnalysisFilter,type AnalysisFilterNode} from '../insights/analysis-filter-expression';
@@ -167,7 +168,7 @@ export function isTrainingDive(dive: DiveRecord) {
 }
 
 export function isPoolDive(dive: DiveRecord) {
-  return Boolean(dive.diveTypes?.some((value) => lower(value) === 'pool'));
+  return isConfinedWaterDive(dive);
 }
 
 export function diveEquipmentSetIds(dive: DiveRecord) {
@@ -284,6 +285,7 @@ export function headlineAnalytics(
   dives: DiveWithId[],
   asOf = new Date(),
 ): HeadlineAnalytics {
+  const openWater = dives.filter((dive) => !isConfinedWaterDive(dive));
   const runtime = dives
     .map((dive) => ({ dive, value: diveRuntimeMinutes(dive) }))
     .filter(
@@ -318,11 +320,11 @@ export function headlineAnalytics(
   );
   return {
     totalDives: metric(
-      dives,
-      dives.map((dive) => ({ dive, value: 1 })),
-      dives.length,
+      openWater,
+      openWater.map((dive) => ({ dive, value: 1 })),
+      openWater.length,
       'dives',
-      'Count of Dives inside the active analysis scope.',
+      'Count of open-water dives inside the active analysis scope.',
     ),
     totalDiveTimeMin: metric(
       dives,

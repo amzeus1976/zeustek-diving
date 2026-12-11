@@ -127,6 +127,28 @@ describe('T14 #59 exact Professional Evidence mapping', () => {
     expect(result.state).toBe('satisfied');
     expect(result.evidence.map(item => item.id)).toEqual(expect.arrayContaining(['skill-evidence-1', 'skill-link']));
   });
+  it.each([
+    ['exam-result', 'dive-theory-exam'],
+    ['exam-result', 'padi-standards-exam'],
+    ['knowledge-review', 'knowledge-review'],
+  ])('matches a confirmed %s to the exact academic criterion %s', (evidenceType, activityCode) => {
+    const requirement = { ...assessment, rule: { ...assessment.rule, evidenceType, activityCode } };
+    const prior = record('prior', {
+      evidenceType, requirementSetId: null, requirementKey: null, payload: { activityCode, result: 'passed' },
+    });
+    const run = (item: Stored<ProfessionalEvidenceRecord>) =>
+      evaluateProfessionalRequirement(requirement, 'set-v3', { ...context(item), pathwayId: 'path-1' });
+    expect(run(prior).state).toBe('satisfied');
+    expect(run({ ...prior, pathwayId: 'path-2' }).state).toBe('not_satisfied');
+    expect(run({ ...prior, payload: { ...prior.payload, activityCode: 'different-exam' } }).state).toBe('not_satisfied');
+    expect(run({ ...prior, requirementSetId: 'set-v2' }).state).toBe('not_satisfied');
+    const result = record('quick', { evidenceType, evaluatorPersonId: null, payload: {
+      activityCode, result: 'passed', recordedResult: true, completed: true, assessorName: 'Learning platform', mark: 96,
+    } });
+    expect(run(result).evidence[0]?.label).toContain('96%');
+    expect(run({ ...result, payload: { ...result.payload, completed: false } }).state).toBe('not_satisfied');
+    expect(run({ ...result, payload: { ...result.payload, assessorName: '' } }).state).toBe('not_satisfied');
+  });
   it('requires the exact version, key, activity, result and evaluator', () => {
     expect(evaluate(assessment, record('valid')).state).toBe('satisfied');
     for (const invalid of [
@@ -185,8 +207,8 @@ describe('T14 #59 exact Professional Evidence mapping', () => {
     );
   });
 
-  it('keeps an unsupported or empty assessment rule Unknown', () => {
-    expect(evaluate({ ...assessment, rule: {} }, record('valid')).state).toBe('unknown');
+  it('does not treat an unrelated result as satisfying an empty rule, or resolve a malformed rule', () => {
+    expect(evaluate({ ...assessment, rule: {} }, record('unrelated', { requirementKey: 'other' })).state).toBe('not_satisfied');
     expect(evaluate({ ...assessment, rule: { ...assessment.rule, activityCode: '' } }, record('valid')).state).toBe('unknown');
   });
 
