@@ -3,6 +3,7 @@ import {cylinderNumberIssues} from '../lib/cylinders/cylinder-number-review';
 import {resolveCylinderReviewAttempt,type CylinderReviewAttemptState} from '../lib/cylinders/review-destination';
 import {CylinderNumberReviewEditor} from './gear/cylinder-number-review';
 import {EquipmentEventSource} from './equipment-maintenance-log';
+import { LoadoutSort, sortLoadouts, type LoadoutOrder } from './gear/list-controls';
 
 import {
   AlertTriangle,
@@ -154,6 +155,7 @@ function LoadoutsGasWorkspace({ initialTab }: { initialTab: 'loadouts' | 'cylind
   const numberRows=cylinders.map(item=>({...item,recordStorageKind:item.recordStorageKind??'cylinder' as const}));
   const numberIssues=cylinderNumberIssues(numberRows);
   const [query, setQuery] = useState('');
+  const [loadoutOrder, setLoadoutOrder] = useState<LoadoutOrder>('name-asc');
   const [visibleColumns, setVisibleColumns] = useState<CylinderColumn[]>(() => {
     if (typeof window === 'undefined') return DEFAULT_CYLINDER_COLUMNS;
     try { return normaliseCylinderColumns(JSON.parse(localStorage.getItem('zeustek-cylinder-columns') ?? 'null') as string[] | null); }
@@ -194,9 +196,9 @@ function LoadoutsGasWorkspace({ initialTab }: { initialTab: 'loadouts' | 'cylind
     return [...equipment.filter((item) => !isCylinderEquipment(item) && !cylinderIds.has(item.entityId)), ...cylinders];
   }, [cylinders, equipment]);
   const normalQuery = query.trim().toLocaleLowerCase('en-GB');
-  const visibleLoadouts = loadouts.filter((item) =>
+  const visibleLoadouts = sortLoadouts(loadouts.filter((item) =>
     !normalQuery || `${item.name} ${item.description ?? ''} ${item.intendedUse ?? ''} ${(item.environmentTags ?? []).join(' ')}`.toLocaleLowerCase('en-GB').includes(normalQuery),
-  );
+  ), loadoutOrder);
   const cylinderRows = useMemo(() => buildCylinderTableRows(cylinders, fills, analyses), [cylinders, fills, analyses]);
   const activeCylinderSort = cylinderSort;
   const visibleCylinders = sortCylinderTableRows(cylinderRows.filter(({ item }) =>
@@ -237,6 +239,7 @@ function LoadoutsGasWorkspace({ initialTab }: { initialTab: 'loadouts' | 'cylind
 
     <div className={styles.tabs}>
       <label className={styles.search}>Search<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tab === 'loadouts' ? 'Search loadouts' : 'Search cylinders'} /></label>
+      {tab === 'loadouts' && <LoadoutSort value={loadoutOrder} setValue={setLoadoutOrder} />}
       {tab === 'cylinders' && <details className={styles.columnChooser}><summary>Cylinder table columns</summary><div>{CYLINDER_COLUMNS.map((column) => <label key={column}><input type="checkbox" checked={visibleColumns.includes(column)} onChange={(event) => changeCylinderColumn(column, event.target.checked)}/>{CYLINDER_COLUMN_LABELS[column]}</label>)}</div></details>}
     </div>
 

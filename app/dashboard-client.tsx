@@ -99,6 +99,8 @@ import { parseMediaRecommendations } from '@/lib/media-import';
 import { configureDiveStore,currentDiveAccount,refreshDiveRecords,hasCloudSnapshot,diveOperation } from '@/lib/offline/dive-store';
 import { zeustekDb } from '@/lib/offline/db';
 import { RecordOperationStatus, useRecordRefresh } from '@/components/record-status';
+import { DiveTimeSummary } from '@/components/dive-time-summary';
+import { GearMultiFilter, LoadoutSort, gearFilterOptions, matchesGearFilter, sortLoadouts, type LoadoutOrder } from '@/components/gear/list-controls';
 import { CertificationImages, CardImageView } from '@/components/certification-images';
 import { imageSource, storeDiveImage, type CardImage } from '@/lib/offline/dive-images';
 import { InteractiveDiveSiteMap } from '@/components/dive-site-map';
@@ -903,6 +905,7 @@ function Overview({
       />
       <div className="overview-dashboard-layout">
       <div className="overview-dashboard-main">
+      <DiveTimeSummary dives={dives} />
       <div className="overview-glance-grid">
         <div className="next-dive-card overview-next-dive">
           <span className="focus-eyebrow">NEXT DIVE</span>
@@ -1248,6 +1251,7 @@ function Logbook({ openLog, go }: { openLog: () => void; go: (next: string) => v
         action={<div className="record-actions logbook-actions"><button className="focus-secondary" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(!toolsOpen)}><Settings2 size={16}/>Tools</button><button className="focus-primary" onClick={openLog}><Plus size={16}/>Log dive</button></div>}
       />
       <WorkflowContextStrip from={[{label:'Dive Planning Centre',route:'Dive Plans'},{label:'Dive Computer Imports',route:'Dive Computer Imports'}]} current="Logbook" next={[{label:'Dive Skills',route:'Skills & Currency'},{label:'Albums',route:'Albums'},{label:'Insights',route:'Insights'}]} go={go}/>
+      <DiveTimeSummary dives={dives} />
       <div className="logbook-tools" hidden={!toolsOpen}><button className="focus-secondary" disabled={gasBusy} onClick={()=>void fillMissingGas()}><Gauge size={16}/>{gasBusy?'Calculating…':'Fill missing single-tank SAC / RMV'}</button>
           <button className="focus-secondary" disabled={gasBusy} onClick={() => void fillMissingWholeDiveRmv()}><Gauge size={16}/>Apply reviewed whole-dive RMV estimates</button>
           <button className="focus-secondary" onClick={() => void fillMissingTemperatures()}>
@@ -1311,6 +1315,8 @@ function Equipment() {
   const [items, setItems] = useState<Array<Stored<EquipmentRecord>>>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [sort, setSort] = useState('name');
   const [dives, setDives] = useState<Array<DiveRecord & { entityId: string }>>(
     [],
@@ -1360,7 +1366,8 @@ function Equipment() {
       const service = equipmentServiceStatus(item, dives).state;
       const statusMatch = statusFilter === 'all'
         || (statusFilter === 'retired' ? item.retired : statusFilter === 'current' ? !item.retired : service === statusFilter);
-      return textMatch && statusMatch;
+      return textMatch && statusMatch && matchesGearFilter(item.manufacturer, selectedBrands)
+        && matchesGearFilter(item.category, selectedCategories);
     })
     .sort((a, b) => {
       if (sort === 'manufacturer') return `${a.manufacturer} ${a.name}`.localeCompare(`${b.manufacturer} ${b.name}`);
@@ -1388,6 +1395,12 @@ function Equipment() {
         }
       />
       <ListToolbar search={search} setSearch={setSearch} filter={statusFilter} setFilter={setStatusFilter} filterLabel="Status" filterOptions={[[ 'all', 'All equipment' ], [ 'current', 'Current' ], [ 'due', 'Due soon' ], [ 'overdue', 'Overdue' ], [ 'retired', 'Retired' ]]} sort={sort} setSort={setSort} sortOptions={[[ 'name', 'Name' ], [ 'manufacturer', 'Manufacturer' ], [ 'service', 'Next service' ], [ 'dives', 'Most dives' ]]} />
+      <div className="gear-multi-filters">
+        <GearMultiFilter label="Brand" options={gearFilterOptions(equipmentItems.map((item) => item.manufacturer))}
+          values={selectedBrands} onChange={setSelectedBrands} />
+        <GearMultiFilter label="Category" options={gearFilterOptions(equipmentItems.map((item) => item.category))}
+          values={selectedCategories} onChange={setSelectedCategories} />
+      </div>
       {adding && (
         <RevealOnMount><EquipmentForm
             item={editing}
@@ -1425,6 +1438,7 @@ function Equipment() {
           due soon
         </span>
       </div>
+      {equipmentItems.length > 0 && visibleItems.length === 0 && <p className="focus-notice">No equipment matches these filters.</p>}
       {equipmentItems.length ? (
         <div className="focus-grid">
           {visibleItems.map((item) => {
@@ -1797,6 +1811,7 @@ function EquipmentSets({
     null,
   );
   const [composing, setComposing] = useState(false);
+  const [loadoutOrder, setLoadoutOrder] = useState<LoadoutOrder>('name-asc');
   const [name, setName] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [icon, setIcon] = useState<File | null>(null);
@@ -1854,7 +1869,8 @@ function EquipmentSets({
           <Plus size={15} /> New set
         </button>
       </div>
-      {sets.map((set) => (
+      <LoadoutSort value={loadoutOrder} setValue={setLoadoutOrder} />
+      {sortLoadouts(sets, loadoutOrder).map((set) => (
         <div className="focus-row" key={set.entityId}>
           {set.iconMediaId ? <img className="equipment-set-icon" src={`/api/media?id=${encodeURIComponent(set.iconMediaId)}`} alt="" /> : <Wrench size={16} />}
           <div>
